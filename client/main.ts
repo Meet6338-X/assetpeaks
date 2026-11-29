@@ -61,6 +61,8 @@ async function boot() {
   const markerEls = new Map<string, import("maplibre-gl").Marker>();
   let popup: import("maplibre-gl").Popup | null = null;
   let activeArea: string | null = null;
+  // Property chosen before the map module finishes loading; replayed once it's up.
+  let pendingProp: string | null = null;
   let map: import("maplibre-gl").Map | null = null;
   let maplibregl: Maplibre | null = null;
   let is3D = true;
@@ -131,6 +133,7 @@ async function boot() {
     const a = areaById.get(id);
     if (!a) return;
     activeArea = id;
+    pendingProp = null;
     setSidebar(true);
     document.querySelectorAll<HTMLElement>(".acard").forEach((x) => x.classList.toggle("active", x.dataset.area === id));
     map?.flyTo({ center: [a.lng, a.lat], zoom: 14.1, pitch: pitchFor(60), bearing: -20, duration: 1400 });
@@ -183,7 +186,11 @@ async function boot() {
     if (!alreadyInArea && activeArea !== p.areaId) selectArea(p.areaId);
     markerEls.forEach((m) => m.getElement().classList.remove("active"));
     markerEls.get(id)?.getElement().classList.add("active");
-    if (!map || !maplibregl) return;
+    if (!map || !maplibregl) {
+      pendingProp = id;
+      return;
+    }
+    pendingProp = null;
     // On phones the sidebar overlays the map: slide it away so the popup is visible.
     if (narrow()) setSidebar(false);
     popup?.remove();
@@ -305,6 +312,14 @@ async function boot() {
       });
       const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([p.lng, p.lat]).addTo(map);
       markerEls.set(p.id, marker);
+    }
+
+    // Replay whatever the buyer selected while the map module was loading.
+    if (pendingProp) {
+      selectProperty(pendingProp, true);
+    } else if (activeArea) {
+      const a = areaById.get(activeArea);
+      if (a) map.flyTo({ center: [a.lng, a.lat], zoom: 14.1, pitch: pitchFor(60), bearing: -20, duration: 1400 });
     }
 
     // --- 3D toggle -------------------------------------------------------------
