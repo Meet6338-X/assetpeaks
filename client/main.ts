@@ -41,70 +41,13 @@ const dealBadge = (p: ScoredProperty) =>
   `<span class="badge badge-${p.dealLabel}">${DEAL_TEXT[p.dealLabel]} · ${p.pctVsMedian > 0 ? "+" : ""}${p.pctVsMedian}%</span>`;
 
 // --- boot -------------------------------------------------------------------
+// Listings render first and independently of the 3D map: if WebGL is
+// unavailable, buyers can still browse areas, scores and prices in the sidebar.
 async function boot() {
-  const [snap, maplibregl] = await Promise.all([
-    fetch("/api/snapshot").then((r) => r.json()) as Promise<MarketSnapshot>,
-    import(MAPLIBRE_URL) as Promise<Maplibre>,
-  ]);
+  const snap = (await fetch("/api/snapshot").then((r) => r.json())) as MarketSnapshot;
 
   if (snap.sampleData) $("sampleChip").classList.add("on");
   $("cityChip").textContent = snap.city;
-
-  // Attach lazily so maplibre's structural CSS never blocks first paint.
-  const css = document.createElement("link");
-  css.rel = "stylesheet";
-  css.href = "/vendor/maplibre-gl.css";
-  document.head.appendChild(css);
-
-  const map = new maplibregl.Map({
-    container: "map",
-    style: "https://tiles.openfreemap.org/styles/bright",
-    center: [72.5714, 23.0225],
-    zoom: 11.3,
-    pitch: 55,
-    bearing: -15,
-    attributionControl: { compact: true },
-    canvasContextAttributes: { antialias: true },
-  });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-  map.once("idle", () => $("mapveil").classList.add("off"));
-  map.on("click", () => {
-    popup?.remove();
-    markerEls.forEach((m) => m.getElement().classList.remove("active"));
-  });
-
-  // Real 3D buildings from OpenStreetMap heights (roads/transit come with the base style).
-  map.on("load", () => {
-    const layers = map.getStyle().layers;
-    let labelLayerId: string | undefined;
-    for (const l of layers) {
-      if (l.type === "symbol" && l.layout?.["text-field"]) {
-        labelLayerId = l.id;
-        break;
-      }
-    }
-    map.addSource("openfreemap", { url: "https://tiles.openfreemap.org/planet", type: "vector" });
-    map.addLayer(
-      {
-        id: "3d-buildings",
-        source: "openfreemap",
-        "source-layer": "building",
-        type: "fill-extrusion",
-        minzoom: 14,
-        filter: ["!=", ["get", "hide_3d"], true],
-        paint: {
-          "fill-extrusion-color": [
-            "interpolate", ["linear"], ["get", "render_height"],
-            0, "#9db4c8", 40, "#7d9bbd", 100, "#5b7fa8", 200, "#3f6390",
-          ],
-          "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 14, 0, 15.5, ["get", "render_height"]],
-          "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 14, 0, 15.5, ["get", "render_min_height"]],
-          "fill-extrusion-opacity": 0.92,
-        },
-      },
-      labelLayerId,
-    );
-  });
 
   // --- state ---------------------------------------------------------------
   const byArea = new Map<string, ScoredProperty[]>();
@@ -118,13 +61,33 @@ async function boot() {
   const markerEls = new Map<string, import("maplibre-gl").Marker>();
   let popup: import("maplibre-gl").Popup | null = null;
   let activeArea: string | null = null;
+  let map: import("maplibre-gl").Map | null = null;
+  let maplibregl: Maplibre | null = null;
+  let is3D = true;
+
+  const narrow = () => matchMedia("(max-width: 900px)").matches;
+  const pitchFor = (base: number) => (is3D ? base : 0);
+  const flyHome = () => map?.flyTo({ center: [72.5714, 23.0225], zoom: 11.3, pitch: pitchFor(55), bearing: -15, duration: 1200 });
+
+  // On phones the sidebar overlays the map; it can slide away to reveal popups.
+  const asideEl = document.querySelector("aside")!;
+  const peekEl = $("peek") as unknown as HTMLButtonElement;
+  const setSidebar = (open: boolean) => {
+    asideEl.classList.toggle("hidden", !open);
+    peekEl.style.display = narrow() && !open ? "block" : "none";
+  };
+  peekEl.addEventListener("click", () => setSidebar(true));
+  window.addEventListener("resize", () => {
+    if (!narrow()) setSidebar(true);
+    else peekEl.style.display = asideEl.classList.contains("hidden") ? "block" : "none";
+  });
 
   // --- sidebar: area ranking ------------------------------------------------
   const sorted = [...snap.areas].sort((a, b) => b.investmentScore - a.investmentScore);
   $("areas").innerHTML = sorted
     .map(
       (a) => `
-    <div class="acard" data-area="${a.id}">
+    <button type="button" class="acard" data-area="${a.id}">
       <div class="row1">
         <div>
           <div class="name">${a.name}</div>
@@ -136,7 +99,7 @@ async function boot() {
         <span class="bar green"><i style="width:${a.locationScore}%"></i></span>
         <span style="color:var(--dim);font-size:12px">location ${a.locationScore}</span>
       </div>
-    </div>`,
+    </button>`,
     )
     .join("");
 
@@ -159,7 +122,8 @@ async function boot() {
       markerEls.forEach((m) => m.getElement().classList.remove("active"));
       popup?.remove();
       activeArea = null;
-      map.flyTo({ center: [72.5714, 23.0225], zoom: 11.3, pitch: 55, bearing: -15, duration: 1200 });
+      setSidebar(true);
+      flyHome();
     });
   }
 
@@ -167,8 +131,9 @@ async function boot() {
     const a = areaById.get(id);
     if (!a) return;
     activeArea = id;
+    setSidebar(true);
     document.querySelectorAll<HTMLElement>(".acard").forEach((x) => x.classList.toggle("active", x.dataset.area === id));
-    map.flyTo({ center: [a.lng, a.lat], zoom: 14.1, pitch: 60, bearing: -20, duration: 1400 });
+    map?.flyTo({ center: [a.lng, a.lat], zoom: 14.1, pitch: pitchFor(60), bearing: -20, duration: 1400 });
     const s = a.stats;
     const props = byArea.get(id) ?? [];
     showDetail(`
@@ -195,14 +160,14 @@ async function boot() {
         ${props
           .map(
             (p) => `
-        <div class="pcard" data-prop="${p.id}">
+        <button type="button" class="pcard" data-prop="${p.id}">
           <div>
             <div class="pn">${p.name}</div>
             <div class="pm">${TYPE_TEXT[p.type]}${p.bhk ? ` · ${p.bhk} BHK` : ""} · ${p.carpetSqft.toLocaleString("en-IN")} sqft</div>
             ${dealBadge(p)}
           </div>
           <div class="pp">${fmtINR(p.priceInr)}<div class="pm">₹${p.pricePerSqft.toLocaleString("en-IN")}/sqft</div></div>
-        </div>`,
+        </button>`,
           )
           .join("")}
       </div>`);
@@ -218,6 +183,9 @@ async function boot() {
     if (!alreadyInArea && activeArea !== p.areaId) selectArea(p.areaId);
     markerEls.forEach((m) => m.getElement().classList.remove("active"));
     markerEls.get(id)?.getElement().classList.add("active");
+    if (!map || !maplibregl) return;
+    // On phones the sidebar overlays the map: slide it away so the popup is visible.
+    if (narrow()) setSidebar(false);
     popup?.remove();
     popup = new maplibregl.Popup({ closeButton: false, offset: 14, maxWidth: "300px" })
       .setLngLat([p.lng, p.lat])
@@ -231,20 +199,7 @@ async function boot() {
           <div class="pm" style="margin-top:6px">${p.builder}${p.reraId ? ` · ${p.reraId}` : ""}</div>
         </div>`)
       .addTo(map);
-    map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 15.2), pitch: 62, duration: 1200 });
-  }
-
-  // --- markers ---------------------------------------------------------------
-  for (const p of snap.properties) {
-    const el = document.createElement("div");
-    el.className = "mk";
-    el.innerHTML = `<i class="dot" style="background:${DEAL_COLOR[p.dealLabel]}"></i>${fmtINR(p.priceInr)}`;
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      selectProperty(p.id);
-    });
-    const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([p.lng, p.lat]).addTo(map);
-    markerEls.set(p.id, marker);
+    map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 15.2), pitch: pitchFor(62), duration: 1200 });
   }
 
   // --- search ------------------------------------------------------------------
@@ -277,15 +232,95 @@ async function boot() {
     if (!resultsEl.contains(e.target as Node) && e.target !== searchEl) resultsEl.style.display = "none";
   });
 
-  // --- 3D toggle ---------------------------------------------------------------
-  const tgl = $("toggle3d") as unknown as HTMLButtonElement;
-  tgl.addEventListener("click", () => {
-    const on = !tgl.classList.contains("on");
-    tgl.classList.toggle("on", on);
-    tgl.textContent = on ? "3D" : "2D";
-    map.easeTo({ pitch: on ? 55 : 0, duration: 700 });
-    if (map.getLayer("3d-buildings")) map.setLayoutProperty("3d-buildings", "visibility", on ? "visible" : "none");
-  });
+  // --- 3D map ---------------------------------------------------------------
+  // Everything below needs WebGL. If it fails, the sidebar/search above still work.
+  try {
+    maplibregl = (await import(MAPLIBRE_URL)) as Maplibre;
+
+    // Attach lazily so maplibre's structural CSS never blocks first paint.
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "/vendor/maplibre-gl.css";
+    document.head.appendChild(css);
+
+    map = new maplibregl.Map({
+      container: "map",
+      style: "https://tiles.openfreemap.org/styles/bright",
+      center: [72.5714, 23.0225],
+      zoom: 11.3,
+      pitch: 55,
+      bearing: -15,
+      attributionControl: { compact: true },
+      canvasContextAttributes: { antialias: true },
+    });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    map.once("idle", () => $("mapveil").classList.add("off"));
+    map.on("click", () => {
+      popup?.remove();
+      markerEls.forEach((m) => m.getElement().classList.remove("active"));
+    });
+
+    // Real 3D buildings from OpenStreetMap heights (roads/transit come with the base style).
+    map.on("load", () => {
+      if (!map) return;
+      const layers = map.getStyle().layers;
+      let labelLayerId: string | undefined;
+      for (const l of layers) {
+        if (l.type === "symbol" && l.layout?.["text-field"]) {
+          labelLayerId = l.id;
+          break;
+        }
+      }
+      map.addSource("openfreemap", { url: "https://tiles.openfreemap.org/planet", type: "vector" });
+      map.addLayer(
+        {
+          id: "3d-buildings",
+          source: "openfreemap",
+          "source-layer": "building",
+          type: "fill-extrusion",
+          minzoom: 14,
+          filter: ["!=", ["get", "hide_3d"], true],
+          paint: {
+            "fill-extrusion-color": [
+              "interpolate", ["linear"], ["get", "render_height"],
+              0, "#9db4c8", 40, "#7d9bbd", 100, "#5b7fa8", 200, "#3f6390",
+            ],
+            "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 14, 0, 15.5, ["get", "render_height"]],
+            "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 14, 0, 15.5, ["get", "render_min_height"]],
+            "fill-extrusion-opacity": 0.92,
+          },
+        },
+        labelLayerId,
+      );
+    });
+
+    // --- markers -------------------------------------------------------------
+    for (const p of snap.properties) {
+      const el = document.createElement("div");
+      el.className = "mk";
+      el.innerHTML = `<i class="dot" style="background:${DEAL_COLOR[p.dealLabel]}"></i>${fmtINR(p.priceInr)}`;
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        selectProperty(p.id);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([p.lng, p.lat]).addTo(map);
+      markerEls.set(p.id, marker);
+    }
+
+    // --- 3D toggle -------------------------------------------------------------
+    const tgl = $("toggle3d") as unknown as HTMLButtonElement;
+    tgl.addEventListener("click", () => {
+      is3D = !tgl.classList.contains("on");
+      tgl.classList.toggle("on", is3D);
+      tgl.textContent = is3D ? "3D" : "2D";
+      map?.easeTo({ pitch: pitchFor(55), duration: 700 });
+      if (map?.getLayer("3d-buildings")) map.setLayoutProperty("3d-buildings", "visibility", is3D ? "visible" : "none");
+    });
+  } catch (err) {
+    console.error(err);
+    $("mapveil").textContent = "3D map unavailable on this device — browse areas and prices on the left";
+    ($("toggle3d") as unknown as HTMLButtonElement).style.display = "none";
+  }
 }
 
 boot().catch((err) => {
