@@ -124,6 +124,7 @@ async function boot() {
       markerEls.forEach((m) => m.getElement().classList.remove("active"));
       popup?.remove();
       activeArea = null;
+      pendingProp = null;
       setSidebar(true);
       flyHome();
     });
