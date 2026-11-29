@@ -33,6 +33,18 @@
     "deepwiki": {
       "url": "https://mcp.deepwiki.com/mcp",
       "transport": "http"
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "transport": "http"
+    },
+    "firecrawl": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "firecrawl-mcp"],
+      "transport": "stdio",
+      "env": {
+        "FIRECRAWL_API_KEY": ""
+      }
     }
   }
 }
