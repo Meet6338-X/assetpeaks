@@ -41,6 +41,9 @@ aside h2{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(-
 .score .track{stroke:var(--line)}
 .score .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
 .acard .row2{display:flex;gap:8px;align-items:center}
+button.acard,button.pcard{appearance:none;width:100%;font:inherit;color:inherit;text-align:left}
+.acard:focus-visible,.pcard:focus-visible,.back:focus-visible,.toggle3d:focus-visible,#peek:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#peek{display:none;position:absolute;top:10px;left:10px;z-index:6;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 11px;cursor:pointer;font-size:13px}
 .bar{height:6px;background:#1c2634;border-radius:3px;overflow:hidden;flex:1}
 .bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#2f6fd8,var(--accent))}
 .bar.green i{background:linear-gradient(90deg,#15803d,var(--great))}
@@ -92,7 +95,14 @@ main{grid-row:2;position:relative;background:#0a0d12}
 @media(max-width:900px){
   #app{grid-template-columns:1fr}
   aside{position:absolute;top:56px;bottom:0;left:0;width:min(360px,90vw)}
+  aside.hidden{display:none}
   #searchResults{left:12px;right:12px}
+  header{gap:8px;padding:0 10px}
+  .brand{font-size:14px}
+  #cityChip{display:none}
+  .chip{font-size:12px;padding:2px 8px}
+  #search{padding:6px 9px;font-size:13px;min-width:60px}
+  .toggle3d{padding:6px 9px}
 }
 </style>
 </head>
@@ -120,6 +130,7 @@ main{grid-row:2;position:relative;background:#0a0d12}
   </aside>
   <main>
     <div id="map"></div>
+    <button id="peek" aria-label="Show details panel">☰ details</button>
     <div class="mapveil" id="mapveil">loading the 3D world…</div>
   </main>
 </div>
