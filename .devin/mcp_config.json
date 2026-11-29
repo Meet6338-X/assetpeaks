@@ -1,0 +1,38 @@
+{
+  "mcpServers": {
+    "fetch": {
+      "command": "C:/Users/meetc/AppData/Local/hermes/bin/uvx.exe",
+      "args": ["mcp-server-fetch"],
+      "transport": "stdio"
+    },
+    "memory": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-memory"],
+      "transport": "stdio"
+    },
+    "git": {
+      "command": "C:/Users/meetc/AppData/Local/hermes/bin/uvx.exe",
+      "args": ["mcp-server-git"],
+      "transport": "stdio"
+    },
+    "sequential-thinking": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "transport": "stdio"
+    },
+    "filesystem": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-filesystem", "C:/Users/meetc/Projects"],
+      "transport": "stdio"
+    },
+    "playwright": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.85", "--headless"],
+      "transport": "stdio"
+    },
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "transport": "http"
+    }
+  }
+}
